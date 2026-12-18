@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pokevault-v3.1';
+const CACHE_NAME = 'pokevault-v3.2';
 const ASSETS = [
   './',
   './index.html',
@@ -29,6 +29,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+  // Never cache Google Sheets sync traffic
+  if (/(^|\.)(script\.google\.com|googleusercontent\.com)$/.test(url.hostname)) return;
 
   if (url.origin !== location.origin) {
     event.respondWith(

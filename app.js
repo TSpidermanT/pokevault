@@ -1,5 +1,5 @@
 // ============================================================================
-// PokéVault TCG Dex PWA v3.1 - Final QA-Verified Production Edition (EN & JP)
+// PokéVault TCG Dex PWA v3.2 (+ Google Sheets cloud sync) - Final QA-Verified Production Edition (EN & JP)
 // - Separate EN and JP tabs & totals
 // - Always displays English card/Pokémon names (even on JP cards)
 // - Counts ONLY same-artwork print variants of that exact card ID
@@ -267,6 +267,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
 
   await refreshStatsAndUI();
+  initSheetSync();
 });
 
 function updateNetworkBadge() {
@@ -1233,6 +1234,7 @@ async function updateCardQty(uid, variantName, delta) {
   } else {
     await dbPut('collection', record);
   }
+  queueSheetOp(uid, totalRemaining === 0 ? null : record);
 
   // Update ALL matching counters & badges across both Search Results & Collection views cleanly!
   document.querySelectorAll('.qty-val').forEach((el) => {
@@ -1638,6 +1640,7 @@ async function importBackupJSON(event) {
       if (!item || !item.uid || !item.lang || typeof item.quantities !== 'object') continue;
       await dbPut('collection', item);
       await dbPut('card_cache', item);
+      queueSheetOp(item.uid, item);
       importedCount++;
     }
     event.target.value = '';
@@ -1647,4 +1650,203 @@ async function importBackupJSON(event) {
     event.target.value = '';
     showAlert('global-alert', 'File JSON không đúng định dạng sao lưu của PokéVault.', 'warning');
   }
+}
+
+// ---------------- GOOGLE SHEETS CLOUD SYNC (Apps Script Web App) ----------------
+const SHEET_LINK_KEY = 'pv_sheet_link';
+const SHEET_QUEUE_KEY = 'pv_sheet_queue';
+const SHEET_LINKED_KEY = 'pv_sheet_linked';
+let sheetFlushTimer = null;
+let sheetSyncBusy = false;
+let sheetLastPull = 0;
+
+function lsGet(key, fallback = null) {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v;
+  } catch {
+    return fallback;
+  }
+}
+function lsSet(key, val) {
+  try {
+    if (val === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, val);
+  } catch {}
+}
+
+function parseSheetLink(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    const k = u.searchParams.get('k');
+    if (u.protocol !== 'https:' || !/(^|\.)script\.google\.com$/.test(u.hostname)) return null;
+    if (!/\/exec$/.test(u.pathname) || !k) return null;
+    return { base: u.origin + u.pathname, k };
+  } catch {
+    return null;
+  }
+}
+function getSheetConn() {
+  return parseSheetLink(lsGet(SHEET_LINK_KEY));
+}
+function loadSheetQueue() {
+  try {
+    return JSON.parse(lsGet(SHEET_QUEUE_KEY, '{}')) || {};
+  } catch {
+    return {};
+  }
+}
+function saveSheetQueue(q) {
+  lsSet(SHEET_QUEUE_KEY, Object.keys(q).length ? JSON.stringify(q) : null);
+}
+
+function setSheetStatus(msg) {
+  const el = document.getElementById('sheet-sync-status');
+  if (el) el.textContent = msg;
+}
+function describeSheetState() {
+  const conn = getSheetConn();
+  if (!conn) return 'Chưa kết nối Google Sheets — dữ liệu chỉ lưu trên máy này.';
+  const pending = Object.keys(loadSheetQueue()).length;
+  if (pending > 0) return `☁️ Đã kết nối • còn ${pending} thay đổi chờ gửi lên Google Sheets.`;
+  return '☁️ Đã kết nối Google Sheets • mọi thay đổi đã được lưu online.';
+}
+
+function queueSheetOp(uid, record) {
+  if (!getSheetConn()) return;
+  const q = loadSheetQueue();
+  q[uid] = record ? JSON.parse(JSON.stringify(record)) : null;
+  saveSheetQueue(q);
+  setSheetStatus(describeSheetState());
+  clearTimeout(sheetFlushTimer);
+  sheetFlushTimer = setTimeout(() => flushSheetQueue(), 1200);
+}
+
+async function flushSheetQueue() {
+  const conn = getSheetConn();
+  if (!conn || !navigator.onLine) return false;
+  const q = loadSheetQueue();
+  const uids = Object.keys(q);
+  if (uids.length === 0) return true;
+  const ops = uids.map((uid) => ({ uid, record: q[uid] }));
+  try {
+    const res = await fetch(conn.base, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ k: conn.k, ops }),
+      cache: 'no-store'
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'write failed');
+    // Remove only the ops we sent (newer edits made meanwhile stay queued)
+    const latest = loadSheetQueue();
+    uids.forEach((uid) => {
+      if (JSON.stringify(latest[uid]) === JSON.stringify(q[uid])) delete latest[uid];
+    });
+    saveSheetQueue(latest);
+    setSheetStatus(describeSheetState());
+    return true;
+  } catch (err) {
+    setSheetStatus(`⚠️ Chưa gửi được lên Google Sheets (${uids.length} thay đổi đang chờ, app sẽ tự thử lại).`);
+    return false;
+  }
+}
+
+async function pullFromSheet() {
+  const conn = getSheetConn();
+  const url = `${conn.base}?k=${encodeURIComponent(conn.k)}&t=${Date.now()}`;
+  const res = await fetch(url, { cache: 'no-store' });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'read failed');
+  return Array.isArray(data.records) ? data.records : [];
+}
+
+async function syncWithSheet(showFeedback = false) {
+  const conn = getSheetConn();
+  if (!conn || sheetSyncBusy) return;
+  if (!navigator.onLine) {
+    if (showFeedback) showAlert('global-alert', 'Đang offline — app sẽ đồng bộ Google Sheets khi có mạng lại.', 'warning');
+    return;
+  }
+  sheetSyncBusy = true;
+  setSheetStatus('⏳ Đang đồng bộ với Google Sheets...');
+  try {
+    await flushSheetQueue();
+    const remote = await pullFromSheet();
+    const firstLink = lsGet(SHEET_LINKED_KEY) !== '1';
+    const queue = loadSheetQueue();
+    const remoteMap = {};
+    remote.forEach((r) => {
+      if (r && r.uid) remoteMap[r.uid] = r;
+    });
+    const local = await dbGetAll('collection');
+    const localMap = {};
+    local.forEach((r) => (localMap[r.uid] = r));
+
+    // Remote -> local (newer wins, pending local edits are kept)
+    for (const uid of Object.keys(remoteMap)) {
+      if (uid in queue) continue;
+      const r = remoteMap[uid];
+      const l = localMap[uid];
+      if (!l || Number(r.updatedAt || 0) >= Number(l.updatedAt || 0)) {
+        await dbPut('collection', r);
+        const cached = await dbGet('card_cache', uid);
+        if (!cached) await dbPut('card_cache', r);
+      } else {
+        queueSheetOp(uid, l);
+      }
+    }
+    // Local-only cards
+    for (const uid of Object.keys(localMap)) {
+      if (uid in remoteMap || uid in queue) continue;
+      if (firstLink) queueSheetOp(uid, localMap[uid]); // first connection: upload what this phone has
+      else await dbDelete('collection', uid); // removed on another device
+    }
+    lsSet(SHEET_LINKED_KEY, '1');
+    clearTimeout(sheetFlushTimer);
+    await flushSheetQueue();
+    sheetLastPull = Date.now();
+    setSheetStatus(`${describeSheetState()} (đồng bộ lúc ${new Date().toLocaleTimeString('vi-VN')})`);
+    if (showFeedback) showAlert('global-alert', `✅ Đã đồng bộ ${Object.keys(remoteMap).length} mã thẻ với Google Sheets.`, 'success');
+    await refreshStatsAndUI();
+  } catch (err) {
+    setSheetStatus('⚠️ Không đọc được Google Sheets. Kiểm tra lại Link kết nối hoặc mạng.');
+    if (showFeedback) showAlert('global-alert', 'Không kết nối được Google Sheets. Hãy kiểm tra lại Link kết nối.', 'warning');
+  } finally {
+    sheetSyncBusy = false;
+  }
+}
+
+async function connectSheet() {
+  const inp = document.getElementById('sheet-link-input');
+  const raw = (inp?.value || '').trim();
+  if (!parseSheetLink(raw)) {
+    showAlert('global-alert', 'Link kết nối chưa đúng. Link phải có dạng https://script.google.com/macros/s/.../exec?k=...', 'warning');
+    return;
+  }
+  lsSet(SHEET_LINK_KEY, raw);
+  lsSet(SHEET_LINKED_KEY, null);
+  if (inp) inp.value = '';
+  await syncWithSheet(true);
+}
+
+function disconnectSheet() {
+  if (!getSheetConn()) return;
+  if (!window.confirm('Ngắt kết nối Google Sheets trên máy này? Dữ liệu trên Sheet vẫn được giữ nguyên.')) return;
+  lsSet(SHEET_LINK_KEY, null);
+  lsSet(SHEET_LINKED_KEY, null);
+  saveSheetQueue({});
+  setSheetStatus(describeSheetState());
+}
+
+function initSheetSync() {
+  document.getElementById('btn-sheet-connect')?.addEventListener('click', connectSheet);
+  document.getElementById('btn-sheet-sync')?.addEventListener('click', () => syncWithSheet(true));
+  document.getElementById('btn-sheet-disconnect')?.addEventListener('click', disconnectSheet);
+  window.addEventListener('online', () => flushSheetQueue());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && getSheetConn() && Date.now() - sheetLastPull > 20000) syncWithSheet(false);
+  });
+  setSheetStatus(describeSheetState());
+  if (getSheetConn()) syncWithSheet(false);
 }

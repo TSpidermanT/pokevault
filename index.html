@@ -218,6 +218,20 @@
           </label>
         </div>
       </div>
+
+      <div class="card-box">
+        <div class="section-title"><span>☁️ Lưu online bằng Google Sheets</span></div>
+        <p class="small-hint" style="margin-bottom:10px;">
+          Dán <b>Link kết nối</b> (dạng https://script.google.com/macros/s/.../exec?k=...) rồi bấm Kết nối. Mỗi lần bấm + / − app tự ghi lên Google Sheets của bạn; mở app ở máy khác và kết nối cùng link sẽ thấy cùng một bộ sưu tập.
+        </p>
+        <input type="password" id="sheet-link-input" placeholder="Dán Link kết nối Google Sheets vào đây" autocomplete="off" spellcheck="false" style="width:100%;" />
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+          <button class="primary-btn" id="btn-sheet-connect" type="button">🔗 Kết nối</button>
+          <button class="secondary-btn" id="btn-sheet-sync" type="button">🔄 Đồng bộ ngay</button>
+          <button class="secondary-btn" id="btn-sheet-disconnect" type="button">Ngắt kết nối</button>
+        </div>
+        <p class="small-hint" id="sheet-sync-status" style="margin-top:8px;">Chưa kết nối Google Sheets — dữ liệu chỉ lưu trên máy này.</p>
+      </div>
     </section>
   </main>
 
