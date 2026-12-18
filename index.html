@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#DC2626" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>PokéVault TCG Dex (EN/JP)</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-top">
+      <div class="pokedex-brand">
+        <div class="dex-lens-group" aria-hidden="true">
+          <div class="dex-lens"></div>
+          <div class="dex-leds">
+            <span class="led red"></span>
+            <span class="led yellow"></span>
+            <span class="led green"></span>
+          </div>
+        </div>
+        <div class="app-title-wrap">
+          <div class="app-title">
+            <span>PokéVault Dex</span>
+            <span id="net-status" class="status-pill">Online</span>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-sync-db" class="sync-btn" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="10" fill="#EF4444" stroke="#1F2430" stroke-width="2.2"/>
+          <path d="M2 12a10 10 0 0 0 20 0Z" fill="#FFFFFF" stroke="#1F2430" stroke-width="2.2"/>
+          <circle cx="12" cy="12" r="3.2" fill="#FFFFFF" stroke="#1F2430" stroke-width="2.2"/>
+        </svg>
+        <span id="btn-sync-label">Cập nhật DB</span>
+      </button>
+    </div>
+
+    <div class="lang-tabs">
+      <button class="lang-tab active" data-lang="EN" type="button">
+        <svg class="pokeball-dot" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" fill="#2563EB" stroke="#1E3A8A" stroke-width="2"/>
+          <path d="M5 7 L9 10 M19 7 L15 10" stroke="#EF4444" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M2 12a10 10 0 0 0 20 0Z" fill="#FFFFFF" stroke="#1E3A8A" stroke-width="2"/>
+          <line x1="2" y1="12" x2="22" y2="12" stroke="#1E3A8A" stroke-width="2.2"/>
+          <circle cx="12" cy="12" r="3.2" fill="#FFFFFF" stroke="#1E3A8A" stroke-width="2"/>
+        </svg>
+        <span>Bản EN (<span id="tab-count-en">0</span>)</span>
+      </button>
+      <button class="lang-tab" data-lang="JP" type="button">
+        <svg class="pokeball-dot" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" fill="#EF4444" stroke="#7F1D1D" stroke-width="2"/>
+          <path d="M2 12a10 10 0 0 0 20 0Z" fill="#FFFFFF" stroke="#7F1D1D" stroke-width="2"/>
+          <line x1="2" y1="12" x2="22" y2="12" stroke="#7F1D1D" stroke-width="2.2"/>
+          <circle cx="12" cy="12" r="3.2" fill="#FFFFFF" stroke="#7F1D1D" stroke-width="2"/>
+        </svg>
+        <span>Bản JP (<span id="tab-count-jp">0</span>)</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="stats-bar">
+    <div class="stat-card">
+      <div class="stat-val" id="stat-total-qty">0</div>
+      <div class="stat-lbl">Tổng số lá (<span class="cur-lang-lbl">EN</span>)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="stat-unique-cards">0</div>
+      <div class="stat-lbl">Mã thẻ sở hữu</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="stat-cached-sets">0</div>
+      <div class="stat-lbl">Box/Set lưu máy</div>
+    </div>
+  </section>
+
+  <main>
+    <div id="global-alert" class="alert-banner"></div>
+
+    <!-- VIEW 1: COLLECTION (TCG BINDER) -->
+    <section id="view-collection" class="view-section active">
+      <div class="card-box">
+        <div class="toolbar-grid">
+          <div class="input-clear-wrap">
+            <input type="text" id="filter-collection" placeholder="Tìm tên EN, mã #025/165, box..." autocomplete="off" />
+            <button type="button" class="clear-input-btn" data-clear-target="filter-collection" aria-label="Xóa ô lọc">×</button>
+          </div>
+          <select id="sort-collection" aria-label="Sắp xếp bộ sưu tập">
+            <option value="recent">Mới thêm</option>
+            <option value="qty_desc">Số lượng ↓</option>
+            <option value="name_asc">Tên A → Z</option>
+            <option value="num_asc">Mã số thẻ ↑</option>
+          </select>
+        </div>
+      </div>
+      <div id="collection-container" class="collection-list"></div>
+    </section>
+
+    <!-- VIEW 2: ROTOM DEX SCANNER & SEARCH -->
+    <section id="view-scan" class="view-section">
+      <div class="card-box">
+        <div class="section-title">
+          <span class="title-with-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <rect x="2" y="4" width="20" height="16" rx="4" fill="#38BDF8" stroke="#1F2430" stroke-width="2"/>
+              <circle cx="12" cy="12" r="4.5" fill="#FFFFFF" stroke="#1F2430" stroke-width="2"/>
+              <circle cx="12" cy="12" r="1.8" fill="#EF4444"/>
+            </svg>
+            <span>Rotom Scanner (<span class="cur-lang-lbl">EN</span>)</span>
+          </span>
+          <button id="btn-torch" class="secondary-btn" type="button" style="display:none; padding:5px 10px; font-size:0.76rem;">⚡ Đèn Flash</button>
+        </div>
+
+        <div class="camera-container" id="camera-box" style="display:none;">
+          <video id="camera-stream" autoplay playsinline muted></video>
+          <div class="scan-overlay">
+            <div class="ocr-target-box">Đặt góc dưới thẻ có Mã số (VD: 025/165 hoặc SV2a 201/165) vào khung vàng</div>
+          </div>
+        </div>
+        <canvas id="capture-canvas" style="display:none;"></canvas>
+
+        <div id="scan-alert" class="alert-banner"></div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="primary-btn" id="btn-toggle-cam" type="button">Bật Camera</button>
+          <button class="yellow-btn" id="btn-capture-ocr" type="button" style="display:none;">📸 Chụp & Quét mã</button>
+          <label class="secondary-btn" style="display:inline-flex; align-items:center; gap:5px;">
+            📷 Chụp nét
+            <input type="file" id="camera-native-input" accept="image/*" capture="environment" style="display:none;" />
+          </label>
+          <label class="secondary-btn" style="display:inline-flex; align-items:center; gap:5px;">
+            🖼️ Chọn từ Thư viện
+            <input type="file" id="gallery-ocr-input" accept="image/*" style="display:none;" />
+          </label>
+        </div>
+        <p class="small-hint" style="margin-top:8px;">
+          * Tự động phát hiện thẻ Foil bị lóa sáng hoặc rung mờ để nhắc chụp lại. Bạn có thể dùng <b>Chụp nét</b> (camera gốc của máy) hoặc <b>Chọn từ Thư viện</b>.
+        </p>
+      </div>
+
+      <div class="card-box">
+        <div class="section-title">
+          <span class="title-with-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <circle cx="11" cy="11" r="7" fill="#FEF3C7" stroke="#1F2430" stroke-width="2.2"/>
+              <line x1="16.5" y1="16.5" x2="21.5" y2="21.5" stroke="#DC2626" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+            <span>Tra cứu Tên (Tiếng Anh) hoặc Mã số thẻ</span>
+          </span>
+        </div>
+        <div class="input-group">
+          <div class="input-clear-wrap">
+            <input type="text" id="manual-query" placeholder="VD: Charizard, Pikachu, 025/165..." autocomplete="off" />
+            <button type="button" class="clear-input-btn" data-clear-target="manual-query" aria-label="Xóa ô tìm kiếm">×</button>
+          </div>
+          <button class="yellow-btn" id="btn-manual-search" type="button">Tìm thẻ</button>
+        </div>
+        <div class="input-group" style="margin-bottom:0;">
+          <div class="input-clear-wrap">
+            <input type="text" id="manual-set-filter" placeholder="Lọc mã Box / Set tùy chọn (VD: sv03.5, SV2a, sv8...)" autocomplete="off" />
+            <button type="button" class="clear-input-btn" data-clear-target="manual-set-filter" aria-label="Xóa mã Set">×</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="search-results" class="results-list"></div>
+    </section>
+
+    <!-- VIEW 3: PC STORAGE BOX (DATA & SYNC) -->
+    <section id="view-settings" class="view-section">
+      <div class="card-box">
+        <div class="section-title">
+          <span class="title-with-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="3" width="18" height="18" rx="4" fill="#DBEAFE" stroke="#1F2430" stroke-width="2"/>
+              <line x1="3" y1="10" x2="21" y2="10" stroke="#1F2430" stroke-width="2"/>
+              <circle cx="12" cy="10" r="2.6" fill="#EF4444" stroke="#1F2430" stroke-width="1.8"/>
+            </svg>
+            <span>Bill's PC — Dữ liệu Local Tự Cập Nhật</span>
+          </span>
+        </div>
+        <p class="small-hint" style="margin-bottom:10px;">
+          Danh mục Box/Set (EN & JP), từ điển 1.025 Pokémon tiếng Anh và toàn bộ thẻ đã tra cứu được lưu thẳng vào <b>IndexedDB</b> trên điện thoại. Không cần nhập tay dữ liệu thẻ.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <button class="primary-btn" id="btn-sync-settings" type="button">🔄 Đồng bộ Set & Pokédex ngay</button>
+        </div>
+        <div class="input-group" style="margin-top:10px; margin-bottom:6px;">
+          <select id="offline-set-select" aria-label="Chọn Set để tải về máy">
+            <option value="">-- Chọn Box / Set để tải sẵn toàn bộ thẻ về máy --</option>
+          </select>
+          <button class="yellow-btn" id="btn-download-set" type="button">📥 Tải Set</button>
+        </div>
+        <div id="set-progress-wrap" class="progress-wrap">
+          <div id="set-progress-bar" class="progress-bar"></div>
+        </div>
+        <p class="small-hint" id="sync-status-text">Sẵn sàng hoạt động (đã nạp sẵn dữ liệu mẫu).</p>
+      </div>
+
+      <div class="card-box">
+        <div class="section-title"><span>💾 Sao lưu & Xuất danh sách Bộ sưu tập</span></div>
+        <p class="small-hint" style="margin-bottom:10px;">
+          Dữ liệu cá nhân lưu 100% trên điện thoại của bạn. Hỗ trợ xuất file JSON (để khôi phục khi đổi máy) hoặc CSV/Excel.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="secondary-btn" id="btn-export-json" type="button">📤 Xuất JSON</button>
+          <button class="secondary-btn" id="btn-export-csv" type="button">📊 Xuất CSV</button>
+          <label class="secondary-btn" style="display:inline-block;">
+            📥 Khôi phục JSON
+            <input type="file" id="import-json-input" accept=".json,application/json" style="display:none;" />
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL 1: Full-art Card Preview Modal (with progressive low->high loading & fallback) -->
+  <div id="img-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-caption">
+    <div class="modal-card">
+      <div class="modal-img-stage">
+        <span id="modal-img-status" class="img-loading-badge">Đang tải ảnh HD...</span>
+        <img id="modal-img-el" src="./icon-192.png" alt="Card Preview" />
+      </div>
+      <div id="modal-caption" style="font-weight:900; color:var(--ink); margin-bottom:4px; font-size:0.95rem;"></div>
+      <div id="modal-subcaption" class="small-hint" style="margin-bottom:12px;"></div>
+      <button class="primary-btn" id="btn-close-modal" type="button" style="width:100%;">Đóng ảnh thẻ</button>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Custom Pokédex Print Variant Dialog (replaces ugly native browser prompt) -->
+  <div id="variant-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="variant-modal-title">
+    <div class="modal-card" style="text-align:left;">
+      <div id="variant-modal-title" style="font-weight:900; font-size:1rem; color:var(--ink); margin-bottom:4px;">
+        + Thêm phiên bản in đặc biệt
+      </div>
+      <p id="variant-modal-card-lbl" class="small-hint" style="margin-bottom:8px;"></p>
+      <p class="small-hint">Chọn nhanh kiểu Foil / Stamp của đúng mã thẻ này hoặc tự gõ bên dưới:</p>
+      <div class="preset-chips" id="variant-preset-chips">
+        <button type="button" class="preset-chip" data-preset="Poké Ball Mirror">Poké Ball Mirror</button>
+        <button type="button" class="preset-chip" data-preset="Master Ball Mirror">Master Ball Mirror</button>
+        <button type="button" class="preset-chip" data-preset="Cosmos Holo">Cosmos Holo</button>
+        <button type="button" class="preset-chip" data-preset="Promo Stamp">Promo Stamp</button>
+        <button type="button" class="preset-chip" data-preset="Staff Stamp">Staff Stamp</button>
+        <button type="button" class="preset-chip" data-preset="1st Edition">1st Edition</button>
+      </div>
+      <div class="input-clear-wrap" style="margin-bottom:12px;">
+        <input type="text" id="custom-variant-input" placeholder="Nhập tên phiên bản in..." autocomplete="off" />
+        <button type="button" class="clear-input-btn" data-clear-target="custom-variant-input" aria-label="Xóa">×</button>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button type="button" class="secondary-btn" id="btn-cancel-variant">Hủy</button>
+        <button type="button" class="yellow-btn" id="btn-save-variant">Lưu & +1 lá</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Pokémon-Themed Vector Bottom Nav -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-view="collection" type="button">
+      <svg viewBox="0 0 24 24" fill="none">
+        <rect x="4" y="2.5" width="16" height="19" rx="2.5" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="2"/>
+        <rect x="7.5" y="6" width="4" height="5" rx="0.8" stroke="currentColor" stroke-width="1.6"/>
+        <rect x="12.5" y="6" width="4" height="5" rx="0.8" stroke="currentColor" stroke-width="1.6"/>
+        <rect x="7.5" y="13" width="4" height="5" rx="0.8" stroke="currentColor" stroke-width="1.6"/>
+        <rect x="12.5" y="13" width="4" height="5" rx="0.8" stroke="currentColor" stroke-width="1.6"/>
+      </svg>
+      <span>Binder Thẻ</span>
+    </button>
+
+    <button class="nav-item" data-view="scan" type="button">
+      <svg viewBox="0 0 24 24" fill="none">
+        <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/>
+        <line x1="7" y1="12" x2="17" y2="12" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="12" cy="12" r="1.6" fill="currentColor"/>
+      </svg>
+      <span>Quét PokéDex</span>
+    </button>
+
+    <button class="nav-item" data-view="settings" type="button">
+      <svg viewBox="0 0 24 24" fill="none">
+        <rect x="3" y="4" width="18" height="16" rx="3" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="2"/>
+        <line x1="3" y1="10.5" x2="21" y2="10.5" stroke="currentColor" stroke-width="2"/>
+        <circle cx="12" cy="10.5" r="2.3" fill="#FFFFFF" stroke="currentColor" stroke-width="2"/>
+      </svg>
+      <span>Bill's PC</span>
+    </button>
+  </nav>
+
+  <script src="./app.js"></script>
+</body>
+</html>
